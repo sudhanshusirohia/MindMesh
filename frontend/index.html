@@ -4,14 +4,117 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MindMesh — AI Debate Arena</title>
+    <script>
+      // Prevent flash of wrong theme before React renders
+      (function () {
+        var saved = localStorage.getItem('mindmesh-theme')
+        if (!saved) saved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        if (saved === 'dark') document.documentElement.setAttribute('data-theme', 'dark')
+      })()
+    </script>
     <style>
+      /* ── Light theme tokens (default) ── */
+      :root {
+        color-scheme: light;
+        --bg:                 #ffffff;
+        --bg-sidebar:         #f7f7f8;
+        --bg-input-bar:       #f7f7f8;
+        --bg-input:           #ffffff;
+        --bg-card:            #ffffff;
+        --bg-agent-card:      #f9fafb;
+        --bg-user-bubble:     #ede9fe;
+        --bg-synthesis:       #faf5ff;
+        --bg-recommendation:  #f0fdf4;
+        --bg-error:           #fef2f2;
+        --bg-new-btn:         #efefef;
+        --bg-new-btn-hover:   #e4e4e7;
+        --bg-item-active:     #ede9fe;
+        --bg-item-hover:      #f3f4f6;
+        --border:             #e5e7eb;
+        --border-input:       #d1d5db;
+        --border-user-bubble: #c4b5fd;
+        --border-synthesis:   #ddd6fe;
+        --border-error:       #fca5a5;
+        --border-final-report:#c4b5fd;
+        --border-agent-card:  #e5e7eb;
+        --text:               #111827;
+        --text-muted:         #6b7280;
+        --text-dim:           #9ca3af;
+        --text-empty:         #d1d5db;
+        --text-synthesis:     #5b21b6;
+        --text-recommendation:#111827;
+        --text-error:         #991b1b;
+        --text-error-label:   #dc2626;
+        --badge-error-bg:     #fee2e2;
+        --badge-error-text:   #dc2626;
+        --accent:             #7c3aed;
+        --accent-light:       #7c3aed;
+        --final-report-bg:    linear-gradient(135deg, #faf5ff 0%, #ede9fe 100%);
+      }
+
+      /* ── Dark / night theme tokens ── */
+      [data-theme="dark"] {
+        color-scheme: dark;
+        --bg:                 #0d0d14;
+        --bg-sidebar:         #111118;
+        --bg-input-bar:       #0d0d14;
+        --bg-input:           #1a1a26;
+        --bg-card:            #12121e;
+        --bg-agent-card:      #1a1a24;
+        --bg-user-bubble:     #1e1b4b;
+        --bg-synthesis:       #16162a;
+        --bg-recommendation:  #0a1628;
+        --bg-error:           #1f0a0a;
+        --bg-new-btn:         #1e1e2e;
+        --bg-new-btn-hover:   #262638;
+        --bg-item-active:     #1e1e38;
+        --bg-item-hover:      #16161f;
+        --border:             #1e1e2e;
+        --border-input:       #2d2d44;
+        --border-user-bubble: #3730a3;
+        --border-synthesis:   #3b3b5c;
+        --border-error:       #ef4444;
+        --border-final-report:#7c3aed;
+        --border-agent-card:  #2d2d3d;
+        --text:               #e2e8f0;
+        --text-muted:         #94a3b8;
+        --text-dim:           #475569;
+        --text-empty:         #374151;
+        --text-synthesis:     #c4b5fd;
+        --text-recommendation:#e2e8f0;
+        --text-error:         #fca5a5;
+        --text-error-label:   #f87171;
+        --badge-error-bg:     #450a0a;
+        --badge-error-text:   #f87171;
+        --accent:             #7c3aed;
+        --accent-light:       #a78bfa;
+        --final-report-bg:    linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      }
+
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+      html, body, #root {
+        height: 100%;
+      }
+
       body {
         font-family: system-ui, -apple-system, sans-serif;
-        background: #0f0f13;
-        color: #e8e8f0;
-        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
       }
+
+      /* Sidebar hover — needs CSS because inline onMouseOver can't use CSS vars */
+      .sidebar-item:hover      { background: var(--bg-item-hover) !important; }
+      .sidebar-item.active     { background: var(--bg-item-active) !important; }
+      .new-chat-btn:hover      { background: var(--bg-new-btn-hover) !important; }
+
+      /* Pulse animation for streaming dot */
+      @keyframes pulse { 0%,100%{ opacity:1 } 50%{ opacity:.35 } }
+
+      /* Thin scrollbar */
+      ::-webkit-scrollbar { width: 5px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
     </style>
   </head>
   <body>

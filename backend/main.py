@@ -15,8 +15,12 @@ from backend.agents.chatgpt import ChatGPTAgent
 from backend.agents.gemini import GeminiAgent
 from backend.debate.orchestrator import DebateOrchestrator
 from backend.debate.synthesizer import Synthesizer
-from backend.models import AgentName, AgentResponse, DebateRequest, DebateResult, DebateStatus, RoundResult, SSEEvent
-from backend.storage import init_db, save_debate, update_debate, list_debates, get_debate
+from backend.models import AgentName, AgentResponse, ChatSession, DebateRequest, DebateResult, DebateStatus, RoundResult, SSEEvent
+from backend.storage import (
+    init_db, save_debate, update_debate, list_debates, get_debate,
+    create_session, list_sessions, get_session, update_session_timestamp,
+    update_session_title, list_debates_in_session, delete_session,
+)
 
 # Active in-memory debates (cleared once complete + TTL passed)
 _debates: dict[str, DebateResult] = {}
@@ -45,8 +49,58 @@ app.add_middleware(
 )
 
 
-def _make_agents():
-    return [ClaudeAgent(), ChatGPTAgent(), GeminiAgent()]
+def _build_session_context(session_id: str | None, current_debate_id: str) -> str:
+    """Return a compact summary of all previously completed debates in the session."""
+    if not session_id:
+        return ""
+    try:
+        history = list_debates_in_session(session_id)
+    except Exception:
+        return ""
+
+    lines: list[str] = []
+    for item in history:
+        if item["debate_id"] == current_debate_id:
+            continue  # skip the debate currently being run
+        if item["status"] != DebateStatus.complete.value:
+            continue  # only include fully completed debates
+        debate = get_debate(item["debate_id"])
+        if debate is None or debate.final_report is None:
+            continue
+        report = debate.final_report
+        lines.append(f'[Previous debate — Topic: "{report.topic}"]')
+        lines.append(f'Recommendation: {report.recommendation}')
+        if report.agreements:
+            lines.append(f'Agreements: {"; ".join(report.agreements)}')
+        if report.disagreements:
+            lines.append(f'Disagreements: {"; ".join(report.disagreements)}')
+        for summary in report.agent_summaries:
+            kp = "; ".join(summary.key_points[:2])  # top 2 key points per agent
+            lines.append(f'  {summary.agent.value.upper()} stance: {summary.stance} — {kp}')
+        lines.append("")
+
+    if not lines:
+        return ""
+    return (
+        "=== Conversation history (previous debates in this session) ===\n\n"
+        + "\n".join(lines).rstrip()
+        + "\n\n=== End of conversation history ===\n"
+        + "Use this context to understand the ongoing conversation and build on prior conclusions."
+    )
+
+
+def _make_agents(
+    agents: list[str] | None = None,
+    model_overrides: dict[str, str] | None = None,
+):
+    overrides = model_overrides or {}
+    factories = {
+        "claude":  lambda: ClaudeAgent(model=overrides.get("claude")),
+        "chatgpt": lambda: ChatGPTAgent(model=overrides.get("chatgpt")),
+        "gemini":  lambda: GeminiAgent(model=overrides.get("gemini")),
+    }
+    keys = [k for k in (agents or factories.keys()) if k in factories]
+    return [factories[k]() for k in keys] or [f() for f in factories.values()]
 
 
 async def _cleanup_after(debate_id: str, delay: float) -> None:
@@ -56,20 +110,28 @@ async def _cleanup_after(debate_id: str, delay: float) -> None:
     _tasks.pop(debate_id, None)
 
 
-async def _run_debate(debate_id: str, topic: str, rounds: int) -> None:
+async def _run_debate(
+    debate_id: str,
+    topic: str,
+    rounds: int,
+    agents: list[str] | None = None,
+    model_overrides: dict[str, str] | None = None,
+    session_id: str | None = None,
+) -> None:
     queue = _streams[debate_id]
     debate = _debates[debate_id]
     debate.status = DebateStatus.running
 
     try:
-        agents = _make_agents()
-        orchestrator = DebateOrchestrator(agents)
+        agent_instances = _make_agents(agents, model_overrides)
+        orchestrator = DebateOrchestrator(agent_instances)
         synthesizer = Synthesizer()
+        session_context = _build_session_context(session_id, debate_id)
 
         # Track rounds directly from agent_response events — no double serialization
         current_round_responses: dict[int, list[AgentResponse]] = {}
 
-        async for event in orchestrator.run(topic, rounds):
+        async for event in orchestrator.run(topic, rounds, session_context):
             await queue.put(event)
 
             if event.type == "agent_response":
@@ -97,7 +159,7 @@ async def _run_debate(debate_id: str, topic: str, rounds: int) -> None:
             for resp in rr.responses
             if not resp.error
         }
-        final_report = await synthesizer.synthesize(topic, debate.rounds, successful_agents, queue)
+        final_report = await synthesizer.synthesize(topic, debate.rounds, successful_agents, queue, session_context)
         debate.final_report = final_report
         debate.status = DebateStatus.complete
         update_debate(debate)
@@ -116,6 +178,44 @@ async def _run_debate(debate_id: str, topic: str, rounds: int) -> None:
         asyncio.create_task(_cleanup_after(debate_id, _MEM_TTL_SECONDS))
 
 
+@app.post("/sessions", status_code=201)
+async def create_session_endpoint(body: dict) -> dict:
+    title = str(body.get("title", "New Chat"))[:50]
+    session = create_session(title)
+    return {"session_id": session.session_id, "title": session.title}
+
+
+@app.patch("/sessions/{session_id}", status_code=200)
+async def rename_session_endpoint(session_id: str, body: dict) -> dict:
+    if get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    title = str(body.get("title", "")).strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="title is required")
+    update_session_title(session_id, title)
+    return {"session_id": session_id, "title": title[:50]}
+
+
+@app.get("/sessions")
+async def list_sessions_endpoint() -> list[dict]:
+    return list_sessions()
+
+
+@app.delete("/sessions/{session_id}", status_code=200)
+async def delete_session_endpoint(session_id: str) -> dict:
+    if get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    delete_session(session_id)
+    return {"session_id": session_id, "deleted": True}
+
+
+@app.get("/sessions/{session_id}/debates")
+async def list_session_debates(session_id: str) -> list[dict]:
+    if get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return list_debates_in_session(session_id)
+
+
 @app.post("/debate", status_code=202)
 async def start_debate(request: DebateRequest) -> dict:
     debate_id = str(uuid.uuid4())
@@ -124,10 +224,12 @@ async def start_debate(request: DebateRequest) -> dict:
         topic=request.topic,
         status=DebateStatus.pending,
     )
-    save_debate(_debates[debate_id])
+    save_debate(_debates[debate_id], session_id=request.session_id)
+    if request.session_id:
+        update_session_timestamp(request.session_id)
     _streams[debate_id] = asyncio.Queue()
 
-    task = asyncio.create_task(_run_debate(debate_id, request.topic, request.rounds))
+    task = asyncio.create_task(_run_debate(debate_id, request.topic, request.rounds, request.agents, request.model_overrides, request.session_id))
     _tasks[debate_id] = task
 
     return {"debate_id": debate_id}

@@ -15,6 +15,7 @@ class DebateOrchestrator:
         self,
         topic: str,
         num_rounds: int,
+        session_context: str = "",
     ) -> AsyncGenerator[SSEEvent, None]:
         prior_rounds: list[RoundResult] = []
 
@@ -23,7 +24,7 @@ class DebateOrchestrator:
 
             # Call all agents in parallel; capture individual failures
             tasks = [
-                agent.respond(topic, round_num, prior_rounds)
+                agent.respond(topic, round_num, prior_rounds, session_context)
                 for agent in self._agents
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)

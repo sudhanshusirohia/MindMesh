@@ -1,5 +1,13 @@
 const BASE = ''  // Vite proxy handles /debate -> localhost:8000
 
+export interface ChatSession {
+  session_id: string
+  title: string
+  created_at: string
+  updated_at: string
+  debate_count: number
+}
+
 export interface AgentResponse {
   agent: 'claude' | 'chatgpt' | 'gemini'
   round: number
@@ -59,15 +67,63 @@ export interface SSEMessage {
   data: any
 }
 
-export async function startDebate(topic: string, rounds: number): Promise<string> {
+export async function createSession(title: string): Promise<{ session_id: string; title: string }> {
+  const res = await fetch(`${BASE}/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  if (!res.ok) throw new Error(`Failed to create session: ${res.statusText}`)
+  return res.json()
+}
+
+export async function listSessions(): Promise<ChatSession[]> {
+  const res = await fetch(`${BASE}/sessions`)
+  if (!res.ok) throw new Error(`Failed to list sessions: ${res.statusText}`)
+  return res.json()
+}
+
+export async function listSessionDebates(sessionId: string): Promise<DebateHistoryItem[]> {
+  const res = await fetch(`${BASE}/sessions/${sessionId}/debates`)
+  if (!res.ok) throw new Error(`Failed to list session debates: ${res.statusText}`)
+  return res.json()
+}
+
+export async function startDebate(
+  topic: string,
+  rounds: number,
+  sessionId?: string,
+  agents?: string[],
+  modelOverrides?: Record<string, string>,
+): Promise<string> {
   const res = await fetch(`${BASE}/debate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ topic, rounds }),
+    body: JSON.stringify({
+      topic,
+      rounds,
+      session_id: sessionId,
+      agents,
+      model_overrides: modelOverrides,
+    }),
   })
   if (!res.ok) throw new Error(`Failed to start debate: ${res.statusText}`)
   const json = await res.json()
   return json.debate_id as string
+}
+
+export async function renameSession(sessionId: string, title: string): Promise<void> {
+  const res = await fetch(`${BASE}/sessions/${sessionId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  if (!res.ok) throw new Error(`Failed to rename session: ${res.statusText}`)
+}
+
+export async function deleteSession(sessionId: string): Promise<void> {
+  const res = await fetch(`/sessions/${sessionId}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`Failed to delete session: ${res.statusText}`)
 }
 
 export async function cancelDebate(debateId: string): Promise<void> {

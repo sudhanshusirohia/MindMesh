@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
-from backend.models import DebateResult, DebateStatus
+from backend.models import ChatSession, DebateResult, DebateStatus
 
 _DB_PATH = Path(__file__).parent.parent / "debates.db"
 
@@ -12,18 +14,32 @@ _DB_PATH = Path(__file__).parent.parent / "debates.db"
 def init_db() -> None:
     with sqlite3.connect(_DB_PATH) as conn:
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS sessions (
+                session_id  TEXT PRIMARY KEY,
+                title       TEXT NOT NULL,
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS debates (
                 debate_id       TEXT PRIMARY KEY,
                 topic           TEXT NOT NULL,
                 status          TEXT NOT NULL,
                 created_at      TEXT NOT NULL,
                 rounds_completed INTEGER NOT NULL DEFAULT 0,
-                data            TEXT NOT NULL
+                data            TEXT NOT NULL,
+                session_id      TEXT
             )
         """)
         # Add rounds_completed column if upgrading from old schema
         try:
             conn.execute("ALTER TABLE debates ADD COLUMN rounds_completed INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass  # column already exists
+        # Add session_id column if upgrading from old schema
+        try:
+            conn.execute("ALTER TABLE debates ADD COLUMN session_id TEXT")
         except sqlite3.OperationalError:
             pass  # column already exists
 
@@ -35,12 +51,107 @@ def init_db() -> None:
         conn.commit()
 
 
-def save_debate(debate: DebateResult) -> None:
+def create_session(title: str) -> ChatSession:
+    now = datetime.now(timezone.utc).isoformat()
+    session = ChatSession(
+        session_id=str(uuid.uuid4()),
+        title=title[:50],
+        created_at=now,
+        updated_at=now,
+    )
+    with sqlite3.connect(_DB_PATH) as conn:
+        conn.execute(
+            "INSERT INTO sessions (session_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (session.session_id, session.title, session.created_at, session.updated_at),
+        )
+        conn.commit()
+    return session
+
+
+def list_sessions() -> list[dict]:
+    with sqlite3.connect(_DB_PATH) as conn:
+        rows = conn.execute(
+            """SELECT s.session_id, s.title, s.created_at, s.updated_at,
+                      COUNT(d.debate_id) as debate_count
+               FROM sessions s
+               LEFT JOIN debates d ON d.session_id = s.session_id
+               GROUP BY s.session_id
+               ORDER BY s.updated_at DESC"""
+        ).fetchall()
+    return [
+        {
+            "session_id": session_id,
+            "title": title,
+            "created_at": created_at,
+            "updated_at": updated_at,
+            "debate_count": debate_count,
+        }
+        for session_id, title, created_at, updated_at, debate_count in rows
+    ]
+
+
+def get_session(session_id: str) -> ChatSession | None:
+    with sqlite3.connect(_DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT session_id, title, created_at, updated_at FROM sessions WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return ChatSession(session_id=row[0], title=row[1], created_at=row[2], updated_at=row[3])
+
+
+def update_session_timestamp(session_id: str) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(_DB_PATH) as conn:
+        conn.execute(
+            "UPDATE sessions SET updated_at = ? WHERE session_id = ?",
+            (now, session_id),
+        )
+        conn.commit()
+
+
+def update_session_title(session_id: str, title: str) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(_DB_PATH) as conn:
+        conn.execute(
+            "UPDATE sessions SET title = ?, updated_at = ? WHERE session_id = ?",
+            (title[:50], now, session_id),
+        )
+        conn.commit()
+
+
+def delete_session(session_id: str) -> None:
+    with sqlite3.connect(_DB_PATH) as conn:
+        conn.execute("DELETE FROM debates WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+        conn.commit()
+
+
+def list_debates_in_session(session_id: str) -> list[dict]:
+    with sqlite3.connect(_DB_PATH) as conn:
+        rows = conn.execute(
+            "SELECT debate_id, topic, status, created_at, rounds_completed FROM debates WHERE session_id = ? ORDER BY created_at ASC",
+            (session_id,),
+        ).fetchall()
+    return [
+        {
+            "debate_id": debate_id,
+            "topic": topic,
+            "status": status,
+            "created_at": created_at,
+            "rounds_completed": rounds_completed,
+        }
+        for debate_id, topic, status, created_at, rounds_completed in rows
+    ]
+
+
+def save_debate(debate: DebateResult, session_id: str | None = None) -> None:
     with sqlite3.connect(_DB_PATH) as conn:
         conn.execute(
             """INSERT OR REPLACE INTO debates
-               (debate_id, topic, status, created_at, rounds_completed, data)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+               (debate_id, topic, status, created_at, rounds_completed, data, session_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (
                 debate.debate_id,
                 debate.topic,
@@ -48,6 +159,7 @@ def save_debate(debate: DebateResult) -> None:
                 debate.created_at,
                 len(debate.rounds),
                 debate.model_dump_json(),
+                session_id,
             ),
         )
         conn.commit()

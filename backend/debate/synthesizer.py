@@ -20,9 +20,10 @@ _SYNTHESIS_SYSTEM = (
     "  ],\n"
     '  "agreements": ["..."],\n'
     '  "disagreements": ["..."],\n'
-    '  "recommendation": "<actionable final recommendation based on the debate>"\n'
+    '  "recommendation": "<markdown-formatted actionable recommendation with bullet points or numbered steps>"\n'
     "}\n"
-    "Be objective and concise."
+    "For the recommendation field, use markdown formatting: use `**bold**` for emphasis, "
+    "`- ` or `1. ` for lists, and `\\n\\n` between paragraphs. Be objective and concise."
 )
 
 # Preference order for synthesis model
@@ -49,6 +50,7 @@ class Synthesizer:
         rounds: list[RoundResult],
         successful_agents: set[AgentName],
         queue: asyncio.Queue,
+        session_context: str = "",
     ) -> FinalReport:
         transcript_lines: list[str] = [f"Debate topic: {topic}\n"]
         for rr in rounds:
@@ -59,7 +61,8 @@ class Synthesizer:
             transcript_lines.append("")
 
         transcript = "\n".join(transcript_lines)
-        prompt = f"Here is the full debate transcript:\n\n{transcript}\n\nProduce the JSON synthesis now."
+        context_prefix = f"{session_context}\n\n" if session_context else ""
+        prompt = f"{context_prefix}Here is the full debate transcript:\n\n{transcript}\n\nProduce the JSON synthesis now."
         model = _pick_model(successful_agents)
 
         logger.info("Synthesizing with model: %s", model)

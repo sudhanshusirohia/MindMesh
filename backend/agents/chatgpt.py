@@ -10,21 +10,31 @@ _SYSTEM_PROMPT = (
     "You are ChatGPT, an AI assistant made by OpenAI. You are participating in a structured "
     "multi-AI debate. Engage thoughtfully with the topic, present your reasoning clearly, "
     "and — where prior rounds exist — respond to and build on the arguments made by other AI systems. "
-    "Be concise: 150-250 words per response."
+    "Aim for 200-350 words per response — detailed enough to make substantive points, concise enough to stay focused."
 )
 
 
 class ChatGPTAgent(BaseAgent):
     name = AgentName.chatgpt
+    fallback_models = [
+        "codex/gpt-6-astra",
+        "codex/gpt-4.1",
+        "codex/gpt-4o",
+        "codex/gpt-4o-mini",
+    ]
+
+    def __init__(self, model: str | None = None) -> None:
+        self._model = model or settings.chatgpt_model
 
     async def _call(
         self,
         topic: str,
         round_number: int,
         prior_rounds: list[RoundResult],
+        session_context: str = "",
     ) -> AgentResponse:
         transcript = self._build_transcript(prior_rounds)
-        user_content = (
+        user_content = (session_context + "\n\n" if session_context else "") + (
             f"Debate topic: {topic}\n\n"
             f"This is round {round_number}.\n"
             + (f"\n{transcript}\n\nNow provide your round {round_number} response." if transcript else "Provide your opening argument.")
@@ -34,12 +44,12 @@ class ChatGPTAgent(BaseAgent):
             response = await client.post(
                 settings.llm_wrapper_url + "/v1/chat/completions",
                 json={
-                    "model": settings.chatgpt_model,
+                    "model": self._model,
                     "messages": [
                         {"role": "system", "content": _SYSTEM_PROMPT},
                         {"role": "user", "content": user_content},
                     ],
-                    "max_tokens": 512,
+                    "max_tokens": 1024,
                 },
                 timeout=120.0,
             )

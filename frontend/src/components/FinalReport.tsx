@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import ReactMarkdown from 'react-markdown'
 import type { FinalReport as FinalReportType } from '../api/client'
 
 interface Props {
@@ -6,51 +7,59 @@ interface Props {
 }
 
 const AGENT_COLOR: Record<string, string> = {
-  claude: '#a78bfa',
+  claude:  '#a78bfa',
   chatgpt: '#34d399',
-  gemini: '#60a5fa',
+  gemini:  '#60a5fa',
 }
 
-const s = {
+const s: Record<string, CSSProperties> = {
   card: {
-    background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
-    border: '1.5px solid #7c3aed',
+    background: 'var(--final-report-bg)',
+    border: '1.5px solid var(--border-final-report)',
     borderRadius: 16,
     padding: '1.5rem 1.75rem',
-    marginTop: '2rem',
-  } as CSSProperties,
+    marginTop: '1rem',
+  },
   heading: {
-    fontSize: '1.3rem',
+    fontSize: '1.1rem',
     fontWeight: 800,
-    color: '#c4b5fd',
+    color: 'var(--accent-light)',
     marginBottom: '1.25rem',
-  } as CSSProperties,
+  },
   section: {
     marginBottom: '1.25rem',
-  } as CSSProperties,
+  },
   sectionTitle: {
     fontWeight: 700,
-    color: '#94a3b8',
-    fontSize: '0.8rem',
+    color: 'var(--text-muted)',
+    fontSize: '0.78rem',
     textTransform: 'uppercase' as const,
     letterSpacing: '0.08em',
     marginBottom: '0.5rem',
-  } as CSSProperties,
+  },
   list: {
     paddingLeft: '1.2rem',
-    color: '#cbd5e1',
+    color: 'var(--text)',
     lineHeight: 1.7,
     fontSize: '0.92rem',
-  } as CSSProperties,
+  },
+  stance: {
+    color: 'var(--text-muted)',
+    fontSize: '0.88rem',
+  },
   recommendation: {
-    background: '#0f172a',
+    background: 'var(--bg-recommendation)',
     borderLeft: '3px solid #34d399',
     padding: '0.75rem 1rem',
     borderRadius: '0 8px 8px 0',
-    color: '#e2e8f0',
+    color: 'var(--text-recommendation)',
     lineHeight: 1.7,
     fontSize: '0.97rem',
-  } as CSSProperties,
+  },
+  recMd: {
+    all: 'unset' as const,
+    display: 'block',
+  },
 }
 
 function pillStyle(color: string): CSSProperties {
@@ -71,7 +80,6 @@ export default function FinalReport({ report }: Props) {
     <div style={s.card}>
       <div style={s.heading}>Synthesis Report</div>
 
-      {/* Per-agent summaries */}
       <div style={s.section}>
         <div style={s.sectionTitle}>Agent Positions</div>
         {report.agent_summaries.map(summary => (
@@ -80,7 +88,7 @@ export default function FinalReport({ report }: Props) {
               <span style={pillStyle(AGENT_COLOR[summary.agent] ?? '#94a3b8')}>
                 {summary.agent}
               </span>
-              <span style={{ color: '#94a3b8', fontSize: '0.88rem' }}>{summary.stance}</span>
+              <span style={s.stance}>{summary.stance}</span>
             </div>
             <ul style={s.list}>
               {summary.key_points.map((pt, i) => <li key={i}>{pt}</li>)}
@@ -89,7 +97,6 @@ export default function FinalReport({ report }: Props) {
         ))}
       </div>
 
-      {/* Agreements */}
       {report.agreements.length > 0 && (
         <div style={s.section}>
           <div style={s.sectionTitle}>Where they agree</div>
@@ -99,7 +106,6 @@ export default function FinalReport({ report }: Props) {
         </div>
       )}
 
-      {/* Disagreements */}
       {report.disagreements.length > 0 && (
         <div style={s.section}>
           <div style={s.sectionTitle}>Key disagreements</div>
@@ -109,10 +115,22 @@ export default function FinalReport({ report }: Props) {
         </div>
       )}
 
-      {/* Recommendation */}
       <div style={s.section}>
         <div style={s.sectionTitle}>Final Recommendation</div>
-        <div style={s.recommendation}>{report.recommendation}</div>
+        <div style={s.recommendation}>
+          <ReactMarkdown
+            components={{
+              p: ({ children }) => <p style={{ margin: '0 0 0.5rem 0' }}>{children}</p>,
+              ul: ({ children }) => <ul style={{ paddingLeft: '1.2rem', margin: '0.25rem 0' }}>{children}</ul>,
+              ol: ({ children }) => <ol style={{ paddingLeft: '1.2rem', margin: '0.25rem 0' }}>{children}</ol>,
+              li: ({ children }) => <li style={{ marginBottom: '0.25rem' }}>{children}</li>,
+              strong: ({ children }) => <strong style={{ color: 'var(--text)' }}>{children}</strong>,
+              h3: ({ children }) => <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: '0.5rem 0 0.25rem' }}>{children}</h3>,
+            }}
+          >
+            {report.recommendation}
+          </ReactMarkdown>
+        </div>
       </div>
     </div>
   )

@@ -25,6 +25,9 @@ class DebateStatus(str, Enum):
 class DebateRequest(BaseModel):
     topic: str = Field(..., min_length=3, max_length=500)
     rounds: int = Field(default=3, ge=1, le=5)
+    session_id: str | None = None
+    agents: list[str] | None = None  # subset of ['claude', 'chatgpt', 'gemini']
+    model_overrides: dict[str, str] | None = None  # e.g. {'claude': 'claude/claude-opus-4-6'}
 
 
 class AgentResponse(BaseModel):
@@ -61,6 +64,22 @@ class DebateResult(BaseModel):
     final_report: FinalReport | None = None
     status: DebateStatus = DebateStatus.pending
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class ChatSession(BaseModel):
+    session_id: str
+    title: str
+    created_at: str
+    updated_at: str
+    debate_count: int = 0
+
+
+class ChatSessionSummary(BaseModel):
+    session_id: str
+    title: str
+    created_at: str
+    updated_at: str
+    debate_count: int
 
 
 # SSE event payloads
