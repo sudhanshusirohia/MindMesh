@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Pre-commit hook: auto-regenerate schema.sql when storage.py schema changes
+
+STORAGE="backend/storage.py"
+SCHEMA="schema.sql"
+
+# Only act if storage.py is staged
+if ! git diff --cached --name-only | grep -q "^${STORAGE}$"; then
+  exit 0
+fi
+
+# Check if staged storage.py contains any CREATE TABLE statements
+if ! git show ":${STORAGE}" | grep -q "CREATE TABLE"; then
+  exit 0
+fi
+
+echo "[pre-commit] storage.py schema changed — regenerating ${SCHEMA}..."
+
+# Extract CREATE TABLE blocks from the staged version of storage.py
+python3 - <<'PYEOF'
+import sys, re, subprocess
+
+# Read the staged version of storage.py
+result = subprocess.run(
+    ["git", "show", ":backend/storage.py"],
+    capture_output=True, text=True
+)
+if result.returncode != 0:
+    print("  ERROR: could not read staged storage.py", file=sys.stderr)
+    sys.exit(1)
+
+source = result.stdout
+
+# Extract all triple-quoted SQL strings that contain CREATE TABLE
+pattern = re.compile(
+    r'conn\.execute\(\s*"""(.*?)"""\s*\)',
+    re.DOTALL
+)
+
+tables = []
+for m in pattern.finditer(source):
+    sql = m.group(1).strip()
+    if sql.upper().startswith("CREATE TABLE"):
+        tables.append(sql)
+
+if not tables:
+    print("  WARNING: no CREATE TABLE statements found in storage.py", file=sys.stderr)
+    sys.exit(0)
+
+header = """\
+-- MindMesh database schema
+-- Auto-generated from backend/storage.py — do not edit manually.
+-- The actual .db file is excluded from version control via .gitignore
+"""
+
+body = "\n\n".join(tables) + "\n"
+
+with open("schema.sql", "w") as f:
+    f.write(header + "\n" + body)
+
+print(f"  Updated schema.sql with {len(tables)} table(s).")
+PYEOF
+
+STATUS=$?
+if [ $STATUS -ne 0 ]; then
+  echo "[pre-commit] schema.sql regeneration failed — commit aborted."
+  exit 1
+fi
+
+# Stage the updated schema.sql
+git add "${SCHEMA}"
+echo "[pre-commit] ${SCHEMA} staged."
