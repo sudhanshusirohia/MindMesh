@@ -15,6 +15,9 @@ build/
 node_modules/
 frontend/dist/
 
+# Runtime
+*.pid
+
 # macOS
 .DS_Store
 

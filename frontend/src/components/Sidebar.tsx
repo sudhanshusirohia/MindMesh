@@ -11,6 +11,8 @@ interface Props {
   onRename: (sessionId: string, title: string) => void
   theme: ThemeMode
   onToggleTheme: () => void
+  onOpenMemory: () => void
+  newMemoryCount?: number
 }
 
 function relativeDate(iso: string): string {
@@ -174,7 +176,7 @@ const s: Record<string, CSSProperties> = {
   },
 }
 
-export default function Sidebar({ sessions, currentSessionId, onNew, onSelect, onDelete, onRename, theme, onToggleTheme }: Props) {
+export default function Sidebar({ sessions, currentSessionId, onNew, onSelect, onDelete, onRename, theme, onToggleTheme, onOpenMemory, newMemoryCount = 0 }: Props) {
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -214,13 +216,42 @@ export default function Sidebar({ sessions, currentSessionId, onNew, onSelect, o
       <div style={s.header}>
         <div style={s.titleRow}>
           <div style={s.appTitle}>MindMesh</div>
-          <button
-            style={s.themeBtn}
-            onClick={onToggleTheme}
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            {theme === 'dark' ? '☀️' : '🌙'}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.1rem' }}>
+            <button
+              style={{ ...s.themeBtn, position: 'relative' }}
+              onClick={onOpenMemory}
+              title="Memory"
+            >
+              🧠
+              {newMemoryCount > 0 && (
+                <span style={{
+                  position: 'absolute',
+                  top: -4,
+                  right: -4,
+                  background: 'var(--accent-light)',
+                  color: '#fff',
+                  fontSize: '0.6rem',
+                  fontWeight: 700,
+                  borderRadius: '50%',
+                  width: 14,
+                  height: 14,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  lineHeight: 1,
+                }}>
+                  {newMemoryCount}
+                </span>
+              )}
+            </button>
+            <button
+              style={s.themeBtn}
+              onClick={onToggleTheme}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {theme === 'dark' ? '☀️' : '🌙'}
+            </button>
+          </div>
         </div>
         <button className="new-chat-btn" style={s.newBtn} onClick={onNew}>
           <span style={{ fontSize: '1rem' }}>+</span> New Chat

@@ -6,6 +6,7 @@ import type { DebateMessageData } from '../hooks/useChat'
 
 interface Props {
   message: DebateMessageData
+  onResume?: () => void
 }
 
 const s: Record<string, CSSProperties> = {
@@ -107,6 +108,28 @@ const s: Record<string, CSSProperties> = {
     padding: '0.75rem 1rem',
     color: 'var(--text-error)',
     fontSize: '0.88rem',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '1rem',
+    flexWrap: 'wrap' as const,
+  },
+  errorLeft: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '0.2rem',
+  },
+  resumeBtn: {
+    background: 'var(--accent)',
+    border: 'none',
+    borderRadius: 7,
+    padding: '0.4rem 0.9rem',
+    color: '#fff',
+    fontSize: '0.82rem',
+    fontWeight: 700,
+    cursor: 'pointer',
+    flexShrink: 0,
+    whiteSpace: 'nowrap' as const,
   },
   synthesizingRow: {
     display: 'flex',
@@ -122,7 +145,7 @@ const s: Record<string, CSSProperties> = {
   },
 }
 
-export default function DebateMessage({ message }: Props) {
+export default function DebateMessage({ message, onResume }: Props) {
   const [showDetails, setShowDetails] = useState(false)
   const detailsRef = useRef<HTMLDivElement>(null)
 
@@ -135,20 +158,36 @@ export default function DebateMessage({ message }: Props) {
     }
   }, [showDetails])
 
-  if (message.status === 'error') {
+  if (message.status === 'error' || message.status === 'cancelled') {
+    const isError = message.status === 'error'
+    const completedRounds = message.responses.length > 0
+      ? Math.max(...message.responses.map(r => r.round))
+      : message.currentRound - 1
+    const headline = isError ? 'Debate interrupted' : 'Debate cancelled'
+    const detail = isError
+      ? (message.error ?? 'Something went wrong')
+      : `${completedRounds} of ${message.totalRounds} rounds completed`
+
     return (
       <div style={s.wrapper}>
         <div style={s.errorBox}>
-          <strong>Error:</strong> {message.error ?? 'Something went wrong'}
+          <div style={s.errorLeft}>
+            <span style={{ fontWeight: 700 }}>
+              {headline} &nbsp;·&nbsp; {completedRounds} of {message.totalRounds} rounds completed
+            </span>
+            {isError && message.error && (
+              <span style={{ fontSize: '0.8rem', opacity: 0.8 }}>{detail}</span>
+            )}
+            {!isError && (
+              <span style={{ fontSize: '0.8rem', opacity: 0.8 }}>Debate was cancelled</span>
+            )}
+          </div>
+          {onResume && (
+            <button style={s.resumeBtn} onClick={onResume}>
+              Resume Debate
+            </button>
+          )}
         </div>
-      </div>
-    )
-  }
-
-  if (message.status === 'cancelled') {
-    return (
-      <div style={s.wrapper}>
-        <div style={s.errorBox}>Debate was cancelled.</div>
       </div>
     )
   }

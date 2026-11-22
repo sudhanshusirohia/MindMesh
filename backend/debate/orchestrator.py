@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncGenerator
 
 from backend.agents.base import BaseAgent
-from backend.models import AgentResponse, RoundResult, SSEEvent
+from backend.models import AgentResponse, Attachment, RoundResult, SSEEvent
 
 
 class DebateOrchestrator:
@@ -16,15 +16,23 @@ class DebateOrchestrator:
         topic: str,
         num_rounds: int,
         session_context: str = "",
+        attachments: list[Attachment] | None = None,
+        start_from_round: int = 1,
+        prior_completed_rounds: list[RoundResult] | None = None,
     ) -> AsyncGenerator[SSEEvent, None]:
+        # Seed context with successful responses from prior completed rounds
         prior_rounds: list[RoundResult] = []
+        if prior_completed_rounds:
+            for rr in prior_completed_rounds:
+                good = [r for r in rr.responses if not r.error]
+                prior_rounds.append(RoundResult(round=rr.round, responses=good))
 
-        for round_num in range(1, num_rounds + 1):
+        for round_num in range(start_from_round, num_rounds + 1):
             yield SSEEvent(type="round_start", data={"round": round_num})
 
             # Call all agents in parallel; capture individual failures
             tasks = [
-                agent.respond(topic, round_num, prior_rounds, session_context)
+                agent.respond(topic, round_num, prior_rounds, session_context, attachments)
                 for agent in self._agents
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)

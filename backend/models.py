@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -63,6 +63,31 @@ class DebateResult(BaseModel):
     rounds: list[RoundResult] = Field(default_factory=list)
     final_report: FinalReport | None = None
     status: DebateStatus = DebateStatus.pending
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    total_rounds: int = 3
+
+
+class Attachment(BaseModel):
+    name: str
+    mime_type: str
+    data: str                              # base64 for images; plain text for text files
+    attachment_type: Literal["image", "text"]
+
+
+class ChatRequest(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=2000)
+    rounds: int = Field(default=3, ge=1, le=5)
+    session_id: str | None = None
+    agents: list[str] | None = None
+    model_overrides: dict[str, str] | None = None
+    attachments: list[Attachment] = Field(default_factory=list)
+
+
+class DirectResult(BaseModel):
+    message_id: str
+    topic: str
+    content: str = ""
+    status: str = "pending"  # pending | complete | error
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 

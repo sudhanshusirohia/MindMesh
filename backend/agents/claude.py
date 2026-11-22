@@ -4,7 +4,7 @@ import httpx
 
 from backend.agents.base import BaseAgent
 from backend.config import settings
-from backend.models import AgentName, AgentResponse, RoundResult
+from backend.models import AgentName, AgentResponse, Attachment, RoundResult
 
 _SYSTEM_PROMPT = (
     "You are Claude, an AI assistant made by Anthropic. You are participating in a structured "
@@ -32,13 +32,15 @@ class ClaudeAgent(BaseAgent):
         round_number: int,
         prior_rounds: list[RoundResult],
         session_context: str = "",
+        attachments: list[Attachment] | None = None,
     ) -> AgentResponse:
         transcript = self._build_transcript(prior_rounds)
-        user_content = (session_context + "\n\n" if session_context else "") + (
+        user_text = (session_context + "\n\n" if session_context else "") + (
             f"Debate topic: {topic}\n\n"
             f"This is round {round_number}.\n"
             + (f"\n{transcript}\n\nNow provide your round {round_number} response." if transcript else "Provide your opening argument.")
         )
+        user_content = self._build_content(user_text, attachments if round_number == 1 else None)
 
         async with httpx.AsyncClient() as client:
             response = await client.post(
